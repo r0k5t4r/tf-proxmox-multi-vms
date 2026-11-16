@@ -1,0 +1,51 @@
+#cloud-config
+package_update: true
+package_upgrade: false
+
+# The rocky-9-ci-template image ships a baked-in
+# /etc/ssh/sshd_config.d/50-cloud-init.conf with "PasswordAuthentication no"
+# (from the template build at 2025-04-27). Without this line kolla bootstrap
+# (ansible_password / sshpass) cannot log in on fresh nodes.
+ssh_pwauth: true
+
+# OpenStack/kolla nodes MUST NOT let cloud-init manage /etc/hosts:
+# the default (template) behaviour rewrites the file on every boot and
+# injects "127.0.0.1 <hostname>" lines, which breaks RabbitMQ clustering
+# (beam resolves rabbit@<host> to loopback -> econnrefused / nxdomain,
+#  healthchecks permanently unhealthy) and wipes the static kolla node
+# entries (16.11.2026 incident). The kolla /etc/hosts entries are managed
+# by the seed bootstrap instead (see seed-cloud-init.yaml runcmd).
+manage_etc_hosts: false
+
+# kolla-ansible multinode inventory host entries (mgmt VLAN 20).
+# Kept in sync with seed-cloud-init.yaml; cloud-init would drop them
+# with the default manage_etc_hosts behaviour.
+runcmd:
+  - |
+    cat <<'EOF' >> /etc/hosts
+    # kolla-ansible managed hosts (static)
+    192.168.20.141 control01
+    192.168.20.142 control02
+    192.168.20.143 control03
+    192.168.20.144 compute01
+    192.168.20.145 compute02
+    EOF
+  - |
+    cat > /etc/motd <<'EOF'
+    Welcome!
+
+    This system was provisioned using cloud-init (kolla OpenStack node).
+    To check status:
+      cloud-init status
+      sudo tail -f /var/log/cloud-init-output.log
+
+    EOF
+
+final_message: |
+  Cloud-init finished.
+  If this is your first login, please verify cloud-init status.
+  To check status:
+    cloud-init status
+    sudo tail -f /var/log/cloud-init.log
+    sudo tail -f /var/log/cloud-init-output.log
+    cloud-init status --wait
